@@ -1,8 +1,8 @@
-# Evaluation of the stream core
+# Evaluation of the SystemVerilog stream core
 
 ## What was tested
 
-The [transcript](verification.txt) records tool versions, exact sample and output counts, source and vector checksums, and the results of both traffic modes. [ap_types.txt](ap_types.txt) records a separate C++ pass with 20-bit accumulators. See [testbench details](../plans/testbench.md) for the stimuli and pass conditions.
+The measurements compare the baseline (`PIPE=0`) and pipeline (`PIPE=1`) of the same handwritten [SystemVerilog core](../rtl/feature_stream.sv). Both configurations use the [ready/valid interface](../plans/modules.md#rtl-interface). The [transcript](verification.txt) records tool versions, source and vector checksums, and transfer counts in each traffic mode. See the [RTL tests](../plans/testbench.md#rtl-verification) for the pass criteria.
 
 Each RTL implementation produced **79,922 correct records from 1,278,752 samples** in each traffic mode, rejected eight invalid requests and recovered after a synchronous reset during backpressure. Each mapped netlist passed the same checks with an identical transcript. These are functional simulations. They cover the tested jobs and stall sequences, without proving all possible input and timing combinations.
 
@@ -50,4 +50,8 @@ The [Makefile](../Makefile) uses `synth_xilinx -family xc7 -top feature_stream -
 
 The pipeline spends more registers and control logic on queuing to sustain continuous input. The simpler version is a better fit when area dominates or the source already sends isolated blocks. A right shift implements division by 16, and no multiplier or full-block storage is required. LUT counts are raw logic primitives before physical packing. The figures exclude clock buffers, I/O pads and external AXI adapters.
 
-The netlist replay uses the Yosys Xilinx cell models with timing disabled. Frequency, routing, power, memory bandwidth and an achieved Vitis II remain unmeasured. The 10 ns constraint belongs to the separate [HLS script](../scripts/hls.tcl). The throughput projections multiply the measured samples per cycle by the assumed frequency.
+## Measurement limits
+
+The mapped netlists were simulated with Xilinx cell models and timing disabled. The measured rates are in samples or records per cycle. Multiplying by 100 MHz gives a throughput projection at the assumed clock. No placement, routing, timing closure, board performance or memory bandwidth measurement is claimed.
+
+The [supplementary C++ tests](ap_types.txt) check the arithmetic with 20-bit accumulators on the CPU. Vitis HLS synthesis, achieved loop II and AXI C/RTL co-simulation are [future work](../plans/testbench.md#future-work).

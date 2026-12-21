@@ -1,23 +1,28 @@
 # Development and integration record
 
-The [initial plan](initial_plan.md) fixes the feature definition and host contract. The [README](../README.md) describes the implementation and measured scope.
+The final IP is the [SystemVerilog stream core](../rtl/feature_stream.sv), evaluated with `PIPE=0` and `PIPE=1`. The [README](../README.md) defines the delivered hardware and the scope of its measurements.
+
+## Completed milestones
 
 | Step | Acceptance check | Evidence |
 |---|---|---|
 | 1. Specify the record | A step and its reverse collide. Alternating samples give a different variation. Maximum values fit the allocated fields. | [Python reference](../tests/vectors.py) and [run summary](../results/verification.txt) |
-| 2. Establish the baseline | One C++ loop returns the expected status, values and output count on every job. | [C++ testbench](../tests/kernel_tb.cpp) and [native results](../results/verification.txt) |
-| 3. Integrate reader, difference, reducer and writer | Unit tests verify each boundary. Both tops reproduce all words using 20-bit accumulators. | [Stage tests](../tests/stages.cpp) and [typed simulation](../results/ap_types.txt) |
-| 4. Exercise bounded hardware | Run both ready/valid implementations with and without stalls. Check overlap, reset recovery and final completion. | [RTL](../rtl/feature_stream.sv), [driver](../tests/rtl_tb.cpp) and [transcripts](../results/verification.txt) |
-| 5. Evaluate the hardware | Map both cores to the same XC7 library. Replay every test after synthesis. Compare latency, steady period and area. | [Cycles](../results/cycles.csv), [area](../results/resources.csv) and [interpretation](../results/README.md) |
-| 6. Evaluate the vendor memory interface | Pending. Run Vitis on both kernels, inspect loop reports and verify memory behavior in ordinary and stalled C/RTL co-simulation. | [Vitis driver](../scripts/run_vitis.sh) and [Tcl flow](../scripts/hls.tcl) |
+| 2. Check the C++ baseline | One C++ loop returns the expected status, values and output count on every job. | [C++ testbench](../tests/kernel_tb.cpp) and [native results](../results/verification.txt) |
+| 3. Integrate the four C++ stages | Unit tests verify each boundary. Both C++ kernels reproduce all words using 20-bit accumulators in CPU simulation. | [Stage tests](../tests/stages.cpp) and [typed simulation](../results/ap_types.txt) |
+| 4. Verify the RTL controller and datapath | Run both ready/valid implementations with and without stalls. Check overlap, reset recovery and final completion. | [RTL](../rtl/feature_stream.sv), [driver](../tests/rtl_tb.cpp) and [transcripts](../results/verification.txt) |
+| 5. Evaluate the RTL and mapped netlists | Map both cores to the same XC7 library. Replay every test after synthesis. Compare latency, steady period and area. | [Cycles](../results/cycles.csv), [area](../results/resources.csv) and [interpretation](../results/README.md) |
 
-## Scope relative to the proposal
+## Why the design changed
 
-The original proposal called for measurements from the HLS-generated design. The available build environment had no Vitis installation. To measure actual hardware behavior, I added a synthesizable SystemVerilog implementation with the same arithmetic, block boundaries and record layout. Its explicit queue capacities let the testbench force a blocked pipeline, check recovery and measure which reads overlap writes. A single-store baseline uses the same external stream protocol for comparison.
+The [historical plan](initial_plan.md) proposed generating hardware from C++ with Vitis HLS and measuring the design through AXI memory ports. Vitis was unavailable in the build environment. I implemented the stream core directly in SystemVerilog to test whether the pipeline could keep accepting samples while it wrote earlier results. Both RTL variants expose the same ready/valid interface, so the testbench can control input gaps and sink stalls independently of memory latency.
 
-The SystemVerilog datapath has been synthesized and simulated before and after mapping. The C++ tops have passed software tests. Vendor-generated AXI behavior, HLS loop scheduling and clock closure remain open. These require separate evidence. Neither board deployment nor a scientific prediction model is claimed.
+The feature definitions, record layout, block boundaries and limits on N stayed the same. The host interface changed. A controller now sends a count and exchanges samples and records with the core. The controller or an external DMA adapter handles memory transfers. The [C++ implementations](../src/features.cpp) retain the original memory interface directives and provide a separate check of the arithmetic.
 
-## Possible extensions
+For 65,536 samples with no stalls, the [RTL testbench](../tests/rtl_tb.cpp) counted 4,095 cycles with both an input and an output transfer in the pipeline and zero in the baseline. This directly tests the overlap the design set out to achieve. [Measured results](../results/README.md) cover these stream interfaces and the mapped logic.
 
+## Future work
+
+- Synthesize both supplementary HLS kernels in Vitis and run C/RTL co-simulation with and without AXI stalls. Compare achieved loop II, timing estimates and resource use against the original goals. The [optional procedure](testbench.md#future-work) defines these experiments.
+- Place and route the RTL to measure achievable clock frequency. The 100 MHz examples in the report use an assumed frequency.
 - For a regular 3D scalar grid, first define whether variation includes neighbors across tile boundaries. A raster scan can reuse the previous sample, row and plane for the three spatial differences. Measure the additional buffering per grid size before adopting it.
 - For a narrow serial input, explore a bit-serial accumulator. Carry and comparison state must persist across bits. Compare area and complete samples per second at the same precision. The current design handles a whole 16-bit sample per input beat.

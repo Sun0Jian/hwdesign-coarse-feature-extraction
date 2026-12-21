@@ -16,7 +16,19 @@ The vector file contains a name, N and status per command, followed by one row o
 
 Each full pass has **29 valid jobs, 1,278,752 samples and 79,922 expected records**. The two-level sweep is exhaustive only over that alphabet. Eight invalid counts interrupt the valid jobs. They are 0, 1, 15, 17, 65,535, 65,537, 65,552 and 4,294,967,295. The 65,552 case detects a missing upper bound even when the count is a multiple of 16.
 
-## Functional checks
+## RTL verification
+
+`make sim` runs the [SystemVerilog core](../rtl/feature_stream.sv) as the baseline and the pipeline. `make synth` maps both configurations to XC7 cells. `make gates` runs the same driver on those netlists and compares the transcripts with the RTL runs. See the [recorded checks](../results/verification.txt) and [cycle counts](../results/cycles.csv).
+
+[rtl_tb.cpp](../tests/rtl_tb.cpp) runs the full suite on each RTL variant, then on each mapped netlist, once with continuous traffic and once with gaps and backpressure. Both designs see the same pseudorandom availability sequence for a given length. A Mersenne Twister seeded with `20261221 + N` offers new input about four cycles in five. A blocked source holds the same valid beat. The sink refuses data for cycles 1–96, then asserts ready about three cycles in four.
+
+- Count handshakes, hold output data and last stable while blocked and compare every valid output to its reference. Check that 16 input beats have arrived for each new record.
+- Reject additional input after N even if the source offers a canary. Require exactly N/16 words and assert last only on the final one. Check completion on that transfer and verify return to idle.
+- Fail on premature completion, any error during a legal job or a timeout at `4*N + 2048` cycles. Require invalid commands to flag both done and error without data transfer.
+- Separately start a 256-sample job, stop the sink for 90 cycles, check propagation back to the source and reset the blocked core. Require an empty idle interface before the regular suite.
+- With continuous traffic, check first and last cycle, period, input gaps and simultaneous handshakes against the expected schedules in the [results](../results/README.md). The pipeline must accept one sample per cycle without gaps under these conditions. Require the mapped and RTL transcripts to agree exactly.
+
+## Supplementary CPU tests
 
 1. `make host` runs [module checks](../tests/stages.cpp) on the reader, pair generator, reducer and writer. They check token order, exact queue consumption, reset of the first difference, the contribution of the last sample, and an unchanged sentinel after the final store. Invalid counts are also passed to both tops with null pointers.
 2. [kernel_tb.cpp](../tests/kernel_tb.cpp) invokes one top per executable and checks return status plus every output slot. Unwritten slots must retain a poison value with nonzero padding bits, including the whole buffer on rejected jobs. Reusing the arrays and mixing jobs tests state isolation. The portable host path uses 32-bit accumulators and CPU queues.
@@ -30,16 +42,20 @@ python -m zipfile -e build/hls4ml-1.3.1-py3-none-any.whl build/aplib
 make test-ap AP_INCLUDE="$PWD/build/aplib/hls4ml/templates/vivado/ap_types"
 ```
 
-## Handshake and progress checks
+## Future work
 
-[rtl_tb.cpp](../tests/rtl_tb.cpp) runs the full suite on each RTL variant, then on each mapped netlist, once with continuous traffic and once with gaps and backpressure. Both designs see the same pseudorandom availability sequence for a given length. A Mersenne Twister seeded with `20261221 + N` offers new input about four cycles in five. A blocked source holds the same valid beat. The sink refuses data for cycles 1–96, then asserts ready about three cycles in four.
+### Vitis synthesis and C/RTL co-simulation
 
-- Count handshakes, hold output data and last stable while blocked and compare every valid output to its reference. Check that 16 input beats have arrived for each new record.
-- Reject additional input after N even if the source offers a canary. Require exactly N/16 words and assert last only on the final one. Check completion on that transfer and verify return to idle.
-- Fail on premature completion, any error during a legal job or a timeout at `4*N + 2048` cycles. Require invalid commands to flag both done and error without data transfer.
-- Separately start a 256-sample job, stop the sink for 90 cycles, check propagation back to the source and reset the blocked core. Require an empty idle interface before the regular suite.
-- With continuous traffic, check first and last cycle, period, input gaps and simultaneous handshakes against the expected schedules in the [results](../results/README.md). The pipeline target is one accepted sample per cycle. Require the mapped and RTL transcripts to agree exactly.
+These optional experiments would evaluate the AXI interfaces and loop scheduling of the [supplementary C++ kernels](../src/features.cpp). They have not been run. All hardware measurements in the [report](../results/README.md) come from the handwritten RTL and its mapped netlists.
 
-## Vitis test scope
+The [Tcl flow](../scripts/hls.tcl) targets `xc7z020clg400-1` with a 10 ns constraint. To try it on an NYU EDA server, use the [course environment](https://sdrangan.github.io/hwdesign/docs/support/nyuremote/launching.html) and run these commands from the repository root in a path without spaces.
 
-`make vitis` and `make vitis-stalls` use a smaller `--quick` set to limit co-simulation work. It retains all directed and throughput cases, all eight rejections and both size endpoints. That gives 10 valid calls with 70,112 samples and 4,382 records. Both modes request C simulation, synthesis and Verilog co-simulation for each top. The second also requests randomized AXI stalls. Check achieved loop II, latency, estimated period, utilization and co-simulation status for each build. The generated RTL has its own timing and memory protocol. The handwritten core's exact cycle checks apply only to that core.
+```bash
+module load /home/shared/modules/xilinx
+make vitis
+make vitis-stalls
+```
+
+The [driver](../scripts/run_vitis.sh) requests C simulation, synthesis and Verilog co-simulation for each kernel. The second target adds random AXI stalls. The `--quick` vectors retain the directed cases, throughput sweep, upper and lower size limits and eight rejections. They include 10 valid jobs, 70,112 samples and 4,382 expected records.
+
+After both kernels pass in a given mode, the script collects reports under `results/vitis/normal/` or `results/vitis/stalls/`. Inspect the reported II, latency, estimated clock period, resource use and co-simulation status before drawing conclusions about the memory interface.

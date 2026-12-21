@@ -2,16 +2,22 @@
 
 Jian Sun, NYU Advanced Hardware Design, Fall 2026. Individual project with instructor approval.
 
-A sensor that switches once and one that switches fifteen times can have the same histogram. This accelerator accepts one unsigned 16-bit sample at a time. Every 16 samples it emits a 64-bit word containing the mean, range and total variation. **The pipelined RTL accepted a sample every cycle and produced a record every 16 cycles** in a continuous, unstalled simulation. At 65,536 samples it took 65,539 cycles, compared with 69,632 for the baseline. The extra buffering cost 120 LUT primitives and 153 flip-flops.
+**The final hardware is the handwritten SystemVerilog [`feature_stream` core](rtl/feature_stream.sv).** It accepts one unsigned 16-bit sample at a time. Every 16 samples it emits a 64-bit record containing the mean, range and total variation. Variation distinguishes a single step from rapid switching even when the two signals have the same mean and range.
 
-## What runs
+With continuous input and a ready receiver, the pipeline accepted one sample per clock and produced one record every 16 clocks. For 65,536 samples it took **65,539 cycles** versus **69,632 cycles** for the baseline. The extra buffering and control cost 120 LUT primitives and 153 flip-flops.
 
-| Implementation | Interface | Evidence |
+## Final RTL implementation
+
+Both configurations use the same [command and ready/valid ports](plans/modules.md#rtl-interface). A controller supplies the sample count, streams the samples and drains the records. The core signals completion after the final output transfer and rejects invalid counts before any input transfer.
+
+| Configuration | Schedule | Hardware evidence |
 |---|---|---|
-| [Single-loop and four-task HLS C++](src/features.cpp) | Two AXI4 memory masters, AXI4-Lite control in the HLS source | [Native tests](results/verification.txt) and [20-bit C++ tests](results/ap_types.txt) against the Python reference |
-| [Handwritten SystemVerilog](rtl/feature_stream.sv), PIPE=0 and PIPE=1 | Counted command, ready/valid input and output, completion and error | [Verilator tests](results/verification.txt), [cycle counts](results/cycles.csv), [XC7 synthesis](results/resources.csv) and mapped functional simulation |
+| `PIPE=0` · baseline | Pause input for each output transfer | [XC7 synthesis](results/xc7_base.json) |
+| `PIPE=1` · pipeline (default) | Overlap reading, differencing, reduction and writing through three two-entry FIFOs | [XC7 synthesis](results/xc7_pipe.json) |
 
-The two implementations share the same record format and test vectors. The RTL implements the stream datapath and job controller directly. Its cycle and area results exclude external memory and AXI adapters. The Vitis flow targets `xc7z020clg400-1` with a 10 ns clock. **Vitis synthesis, vendor C/RTL co-simulation and timing closure remain unverified.** The measured hardware results below come from the SystemVerilog implementation. No board deployment is assumed.
+[Verilator tests](results/verification.txt) checked both RTL configurations before and after Yosys mapped them to Xilinx 7-series cells. Each passed 79,922 record comparisons per traffic mode. The [cycle counts](results/cycles.csv) and [resource counts](results/resources.csv) cover the stream core. External memory, AXI adapters and physical timing are outside those measurements.
+
+The [historical proposal](plans/initial_plan.md) described an HLS memory interface. Using explicit RTL queues made it possible to measure overlap and test backpressure directly. The [design history](plans/milestones.md#why-the-design-changed) explains the change and the role of the supplementary C++ kernels.
 
 ## Data and arithmetic
 
@@ -33,18 +39,18 @@ The sum can reach 1,048,560. Both accumulators fit in 20 bits. Bits 63…52 stay
 
 Reversing the first block preserves the whole record. A downstream task that needs transition direction would need an additional feature.
 
-## Architecture
+## RTL pipeline
 
 ```mermaid
-flowchart LR
-    R["Reader"] -->|"16-bit sample"| D["Difference"]
-    D -->|"32-bit sample and absolute change"| A["Reducer"]
-    A -->|"64-bit record per 16 samples"| W["Writer"]
+flowchart TD
+    R["Reader"] -->|"16-bit sample every cycle"| D["Difference"]
+    D -->|"32-bit sample and absolute change every cycle"| A["Reducer"]
+    A -->|"64-bit record every 16 cycles"| W["Writer"]
 ```
 
-The reader and writer count handshakes. The difference stage retains one prior sample. The reducer updates two sums and both extrema in parallel and uses the updated values on the last sample. Each internal FIFO holds two tokens. The first two links target one token per cycle. The writer receives one record every 16 cycles in steady state. Buffering lets it transfer a result while the reader accepts the next block. See the [interface contract, schedules and backpressure behavior](plans/modules.md).
+Rates in the diagram apply to `PIPE=1` in steady state without stalls. The reader and writer count successful transfers. The difference stage retains the previous sample. The reducer updates two sums and both extrema in parallel and includes the last sample before emitting a record. The [module description](plans/modules.md) explains how each stage handles a blocked receiver.
 
-## Results
+## RTL results
 
 Cycle 1 is the first data edge after the command. The measurement ends on the last output handshake. Both cores see continuous valid input and a ready sink here.
 
@@ -55,16 +61,18 @@ Cycle 1 is the first data edge after the command. The measurement ends on the la
 | 4,096 | 256 | 4,352 | 4,099 | 255 |
 | 65,536 | 4,096 | 69,632 | 65,539 | 4,095 |
 
-The baseline accepts 16 samples, then spends one cycle writing. The pipeline adds three cycles to the input length and overlaps every store except the last with another input on the largest test. At equal clock rate, this gives **6.25% more samples per second** on that batch. For a single block the baseline wins by two cycles. Under the specified stalls the largest run took 86,701 cycles for the baseline and 82,172 for the pipeline.
+On a continuous stream, the baseline accepts 16 samples and uses one more cycle to transfer the result. The pipeline takes `N + 3` cycles. On the largest test, 4,095 of its 4,096 output transfers coincided with new input samples. At equal clock rates, this gives **6.25% more samples per second** on that batch. For a single block the baseline wins by two cycles. With [input gaps and output stalls](plans/testbench.md#rtl-verification), the largest run took 86,701 cycles for the baseline and 82,172 for the pipeline.
 
 | XC7 mapped core | LUT1–6 | FF | CARRY4 | BRAM | DSP |
 |---|---:|---:|---:|---:|---:|
 | [Baseline](results/xc7_base.json) | 224 | 182 | 43 | 0 | 0 |
 | [Pipeline](results/xc7_pipe.json) | 344 | 335 | 43 | 0 | 0 |
 
-The short queues use registers. The pipeline is attractive when a continuous source cannot pause for a store. The baseline saves logic on short jobs or when the source can pause. [Results and limitations](results/README.md) explain the measurement boundaries, stall experiment and 100 MHz projections.
+The short queues use registers. The pipeline can take continuous input while the receiver keeps up. The smaller baseline suits sources that can pause between blocks. [Results and limitations](results/README.md) explain the stall experiment and the throughput projections. **100 MHz is an assumed clock for those projections.** No routed timing result is available.
 
-## Reproduce
+## Reproduce the RTL results
+
+`make all` runs the RTL simulations, synthesis, netlist checks and portable C++ tests without Vitis or vendor headers.
 
 Use Linux, GNU Make, a C++ compiler, Python 3, Verilator 5 and Yosys with XC7 cell models. The following commands reproduce the tested tool set on x86-64 Linux from the repository root. The wheel-based build used Python 3.12, GCC 14 and GNU Make 4.4.1. The testbench uses C++ only, so it does not need SystemC.
 
@@ -85,23 +93,18 @@ With native Verilator and Yosys, run `make -j2 all`. If needed, set `XC7_CELLS` 
 | `make synth` | Map both RTL designs to Xilinx 7-series cells in Yosys |
 | `make gates` | Simulate both mapped netlists and compare their transcripts with the RTL runs |
 | `make all` | Run all four steps and regenerate the portable results with [reports.py](scripts/reports.py) |
-| `make test-ap AP_INCLUDE=/path/to/headers` | Exercise the HLS type branch with `ap_int.h` and `hls_stream.h` on the CPU |
 
-### Vitis on an NYU EDA server
+## Supplementary HLS implementation
 
-From the repo root, in a path without spaces, use the [course environment](https://sdrangan.github.io/hwdesign/docs/support/nyuremote/launching.html) and run the following commands.
+The [C++ kernels](src/features.cpp) implement the same record format as the RTL. Both the single-loop and DATAFLOW versions passed [native tests](results/verification.txt) and [CPU tests with 20-bit accumulators](results/ap_types.txt). The [testbench instructions](plans/testbench.md#supplementary-cpu-tests) cover the optional `make test-ap` target. The AXI4 and AXI4-Lite directives apply only to these kernels.
 
-```bash
-module load /home/shared/modules/xilinx
-make vitis
-make vitis-stalls
-```
+## Future work
 
-[run_vitis.sh](scripts/run_vitis.sh) invokes [hls.tcl](scripts/hls.tcl) for each top, checks for passing Verilog co-simulation and collects reports under `results/vitis/normal/` or `results/vitis/stalls/`. The second target enables random AXI stalls. Inspect the reports before publishing any vendor numbers. The HLS test uses 10 valid and 8 invalid calls, including the maximum length. [Test details](plans/testbench.md) explain how this differs from the full regression.
+Vitis HLS synthesis and C/RTL co-simulation would test the memory-mapped kernels, including their behavior under AXI stalls. These experiments have not been run. The [optional Vitis procedure](plans/testbench.md#future-work) includes commands and parameters. Other extensions include [3D neighborhoods and bit-serial arithmetic](plans/milestones.md#future-work).
 
 ## Design record
 
-- [Original proposal](plans/initial_plan.md) records the intended scope. [Milestones](plans/milestones.md) distinguish the completed implementation from the remaining vendor checks.
+- [Historical plan](plans/initial_plan.md) and [completed milestones](plans/milestones.md) trace the change from the original proposal to the final RTL.
 - [Module definitions](plans/modules.md) cover the hardware and host interfaces. [Testbench](plans/testbench.md) describes the oracle and acceptance checks.
 - [Course project](https://sdrangan.github.io/hwdesign/docs/projects/), [detailed plan](https://sdrangan.github.io/hwdesign/docs/projects/plan.html) and [final submission](https://sdrangan.github.io/hwdesign/docs/projects/final.html).
 

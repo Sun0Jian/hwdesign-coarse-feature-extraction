@@ -1,3 +1,5 @@
+> **Historical Plan** · This is the original HLS proposal. The [final implementation](../README.md) uses handwritten SystemVerilog with ready/valid streams. The [design history](milestones.md#why-the-design-changed) explains the interface change. The HLS kernels serve as supplementary C++ implementations. Vitis synthesis and C/RTL co-simulation are [future work](testbench.md#future-work).
+
 # Streaming Coarse Feature Extraction
 
 **GitHub repository:** https://github.com/Sun0Jian/hwdesign-coarse-feature-extraction
