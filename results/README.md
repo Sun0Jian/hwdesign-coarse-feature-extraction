@@ -1,26 +1,43 @@
 # Evaluation of the SystemVerilog stream core
 
-## What was tested
+## Goal versus result
 
-The measurements compare the baseline (`PIPE=0`) and pipeline (`PIPE=1`) of the same handwritten [SystemVerilog core](../rtl/feature_stream.sv). Both configurations use the [ready/valid interface](../plans/modules.md#rtl-interface). The [transcript](verification.txt) records tool versions, source and vector checksums, and transfer counts in each traffic mode. See the [RTL tests](../plans/testbench.md#rtl-verification) for the pass criteria.
+The hardware under test is [`rtl/feature_stream.sv`](../rtl/feature_stream.sv), with `PIPE=1` for the pipeline and `PIPE=0` for comparison. The throughput goals apply to the pipeline under continuous input and a ready receiver. The clock requirement is **100 MHz (10.000 ns)**. The [constraint file](clock.xdc), [post-route report](timing/route.rpt) and [automated comparison](evaluation.txt) are included with these results.
 
-Each RTL implementation produced **79,922 correct records from 1,278,752 samples** in each traffic mode, rejected eight invalid requests and recovered after a synchronous reset during backpressure. Each mapped netlist passed the same checks with an identical transcript. These are functional simulations. They cover the tested jobs and stall sequences, without proving all possible input and timing combinations.
-
-The matched examples show why the third feature matters. For eight zeros followed by eight 16s, variation is 16. Alternating the two values gives 240. Both input blocks have mean 8 and range 16. Reversing the step yields the original record. Variation preserves the amount of change here, while losing its direction. At the maximum batch size the 131,072 input bytes produce 32,768 output bytes. Prediction accuracy for a particular physical system requires separate evaluation.
-
-## Goals and results
-
-[`make evaluate`](../Makefile) checks the schedule and resources of the stream core. The [generated report](evaluation.txt) shows the budget, count, remaining capacity and status for every resource in both configurations. The continuous-stream goals apply to `PIPE=1`. The baseline provides the comparison.
-
-| Goal | Acceptance condition | Pipeline result | Decision |
+| Metric | Acceptance requirement | Pipeline measurement | Decision |
 |---|---|---|---|
-| Sample throughput | One accepted input per clock until N | Zero input gaps at N = 16, 256, 4,096 and 65,536 | PASS |
-| Output rate | One word per 16 accepted samples, period 16 under continuous traffic | 4,096 words in the largest job, period 16 in every multi-block clean run | PASS |
-| Pipeline latency | First output on edge 19, final output on edge `N + 3` | Final edges 19, 259, 4,099 and 65,539 | PASS |
-| XC7 resource budget | ≤448 LUTs, ≤364 FFs, ≤86 CARRY4s, zero BRAM and DSP | 344 LUTs, 335 FFs, 43 CARRY4s, zero BRAM and DSP | PASS |
-| Clock target | Meet setup and hold after routing at 100 MHz (10 ns) | No routed timing report for `xc7z020clg400-1` | UNVERIFIED |
+| RTL input throughput | 1 accepted sample/clock, 100 MSamples/s during input at 100 MHz | Consecutive transfers every 10 ns, zero input gaps | **MET** |
+| RTL output throughput | 1 record/16 clocks, 6.25 Mrecords/s after startup at 100 MHz | First at 190 ns, then every 160 ns | **MET** |
+| RTL job latency | ≤N + 3 cycles, including fill and drain | 19, 259, 4,099 and 65,539 cycles across all four sizes | **MET** |
+| ECP5 post-route internal clock | Fmax ≥100 MHz, period ≤10 ns | 113.135 MHz estimated maximum, 8.839 ns critical path | **MET** |
+| XC7 LUT1–6 budget | ≤448 primitives | 344, leaving 104 | **MET** |
+| XC7 flip-flop budget | ≤364 | 335, leaving 29 | **MET** |
+| XC7 CARRY4 budget | ≤86 | 43, leaving 43 | **MET** |
+| XC7 BRAM / DSP budget | 0 / 0 | 0 RAMB18, 0 RAMB36 and 0 DSP48 | **MET** |
+| Original XC7Z020 clock evidence | Routed setup and hold at 100 MHz on `xc7z020clg400-1` | No XC7 route available | **UNMET** |
 
-The [initial plan](../plans/initial_plan.md) specified the sample rate and a 100 MHz target. The three-cycle overhead follows from the implemented pipeline. The area budget below was added during evaluation. A clock pass requires separate physical timing evidence.
+**Scope.** MET means the relevant check passed. UNMET refers to missing evidence for the original XC7 clock requirement. Verilator measures transfer times in simulation. Yosys reports XC7 mapped resources. nextpnr estimates register timing from a separate routed ECP5 implementation. [`src/features.cpp`](../src/features.cpp) is supplementary CPU-tested code. Vitis synthesis and C/RTL co-simulation were not run.
+
+## Routed clock test
+
+[`make timing`](../Makefile) uses [Yosys and nextpnr-ecp5](../scripts/route.py) on the same SystemVerilog source for both configurations. The device is a Lattice ECP5 LFE5U-25F, CABGA381, speed grade 6. Both runs used seed 1, one thread and automatic pin placement. The [10 ns constraint](clock.xdc) sets the period on `clk`. The [report](timing/route.rpt) shows the tool accepted 100 MHz, completed routing and evaluated the final paths.
+
+| Native route report | Goal | Register path | Margin to 10 ns | Estimated Fmax | Decision |
+|---|---:|---:|---:|---:|---|
+| [Baseline](timing/base.json) | ≥100 MHz | 8.433 ns | +1.567 ns | 118.582 MHz | MET |
+| [Pipeline](timing/pipe.json) | ≥100 MHz | 8.839 ns | +1.161 ns | 113.135 MHz | MET |
+
+The pipeline’s longest register path runs from the pair FIFO to the output data register. Logic takes about 3.90 ns and routing takes 4.94 ns. The period margin is `10.000 − 8.839 = 1.161 ns`. Both configurations meet the internal frequency target in this run. At a common 100 MHz clock, the pipeline gains throughput by eliminating store gaps, even though the baseline has a higher estimated maximum clock.
+
+The ECP5 mapping used 411 combinational cells and 182 flip-flops for the baseline, and 536 combinational cells and 335 flip-flops for the pipeline. Both used zero DP16KD blocks and zero MULT18X18D multipliers. The XC7 budget uses the separate Yosys LUT1–6 mapping because the two families count logic differently.
+
+The frequency test covers rising-edge register paths only. External delay budgets and board pins were unspecified. The longest input-to-register path in the pipeline was 10.573 ns. An external source launching data every 10 ns would require interface timing analysis and might require an input register. No board I/O rate or XC7 timing closure follows from the internal clock result.
+
+## Functional verification
+
+The [transcript](verification.txt) records the tool versions, checksums and counts. In each traffic mode, each core produced **79,922 correct records from 1,278,752 samples**, rejected eight invalid requests and recovered from a reset under backpressure. Each XC7 netlist replay matched the corresponding RTL transcript. [Testbench details](../plans/testbench.md#rtl-verification) describe the checks.
+
+A step from zero to 16 and an alternating sequence have the same mean and range, yet their variations are 16 and 240. Reversing the step preserves all three features. The summary therefore loses direction. At maximum batch size it reduces 131,072 input bytes to 32,768 output bytes.
 
 ## Timing convention and evidence of overlap
 
@@ -34,11 +51,11 @@ The [initial plan](../plans/initial_plan.md) specified the sample rate and a 100
 | Input gaps at N = 65,536 | 4,095 | 0 |
 | Overlapping input and output transfers at N = 65,536 | 0 | 4,095 |
 | Samples per cycle at N = 65,536 | 0.941176 | 0.999954 |
-| Projected MSamples/s **if** both run at 100 MHz | 94.118 | 99.995 |
+| Equivalent MSamples/s at a common 100 MHz, including drain | 94.118 | 99.995 |
 
 On cycle 19 of a continuous multi-block job, the pipeline writes the first result, reduces sample 17, forms the pair for sample 18 and accepts sample 19. Its three registered FIFO boundaries delay the first result by two cycles relative to the single-store baseline. Thereafter it saves a cycle per additional block. The schedules tie at 48 samples and the pipeline wins from 64 onward. The testbench checks both the period and simultaneous transfers. A single block has no measurable period, and stalled transfers need not have a constant period. Those CSV fields are blank.
 
-The maximum clean run saves 4,093 of 69,632 cycles, or 5.88%. At equal clock frequency, throughput increases by 6.25% because it scales with the inverse cycle count. A slower routed pipeline clock could erase that gain. At this length its clock must exceed about 94.12% of the baseline clock for higher throughput.
+The maximum clean run saves 4,093 of 69,632 cycles, or 5.88%. At equal clock frequency the throughput gain is `69,632 / 65,539 − 1 ≈ 6.25%`. The comparison assumes that both endpoints keep up.
 
 ## Stage activity and job latency
 
@@ -57,6 +74,8 @@ For block `b`, counting from one, the output edge is `16b + 3`. The first is `16
 
 All four stages transferred on the same edge **4,095 times**. Only the final output came after input stopped. The three sample stages overlap for almost the full job. Adding their active cycles would count the same edges several times. The writer can transfer a word on a ready edge, but receives only one per block. Under these conditions, the single-sample datapath sets the rate. More FIFO capacity can absorb temporary stalls. Sustaining more than one sample per edge would require wider input and parallel arithmetic.
 
+The [timestamp check](evaluation.txt) measured the last input at 655,360 ns and the last output at 655,390 ns after the command. The 30 ns difference is the three-cycle drain. The simulated full-job rate is `65,536 / 655.390 µs = 99.995 MSamples/s`. The 100 MSamples/s input target applies while the source is feeding samples.
+
 ## Backpressure
 
 | N | Baseline cycles | Pipeline cycles | Pipeline concurrent transfers |
@@ -70,7 +89,7 @@ The initial pause delays both first transfers to cycle 97. For the largest job, 
 
 ## Resource budget
 
-One way to hide the baseline’s output cycle would be to send alternate blocks to two baseline cores. That gives a useful cost ceiling for one pipeline. The [checker](../scripts/evaluate.py) fixes each logic budget at twice the [measured baseline](xc7_base.json), excluding any dispatch or output selection logic. For example, 2 × 224 = 448 LUTs and 2 × 182 = 364 flip-flops. This is an estimate for replication. Only the individual baseline and pipeline were synthesized.
+The [proposal](../plans/initial_plan.md) set no numerical area budget. During evaluation I chose a fixed replication budget. One way to hide the baseline’s output cycle would be to send alternate blocks to two baseline cores. That gives a useful cost ceiling for one pipeline. The [checker](../scripts/evaluate.py) fixes each logic budget at twice the [measured baseline](xc7_base.json), excluding any dispatch or output selection logic. For example, 2 × 224 = 448 LUTs and 2 × 182 = 364 flip-flops. This is an estimate for replication. Only the individual baseline and pipeline were synthesized.
 
 The design uses short register queues, shifts, comparisons and add/subtract operations. The budget reserves all DSPs and block RAM for other IP.
 
@@ -88,6 +107,6 @@ Flip-flops have the least headroom among the nonzero budgets. The pipeline uses 
 
 ## Measurement limits
 
-The mapped netlists were simulated with Xilinx cell models and timing disabled. The measured rates are in samples or records per cycle. At the target frequency the largest clean job would sustain `100 × 65,536 / 65,539 = 99.995` million samples per second. The calculation includes pipeline fill and drain. It cannot show that the device meets 10 ns. No placement, routing, timing closure, board performance or memory bandwidth measurement is claimed.
+The XC7 mapped netlists ran with cell timing disabled. Their functional checks and area counts are independent of the ECP5 route. The [optional Vivado script](../scripts/xc7_timing.tcl) targets the original XC7Z020 with the shared constraint. It has not been run. Clock closure on that device requires its own routed timing report.
 
-The [supplementary C++ tests](ap_types.txt) check the arithmetic with 20-bit accumulators on the CPU. Vitis synthesis, measurement of HLS loop II and AXI C/RTL co-simulation are [future work](../plans/testbench.md#future-work).
+The [C++ checks](ap_types.txt) exercise 20-bit arithmetic on the CPU. The proposed AXI memory system, HLS loop II and board operation remain [future work](../plans/testbench.md#future-work).

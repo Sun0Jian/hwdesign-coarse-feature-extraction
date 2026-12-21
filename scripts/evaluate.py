@@ -1,5 +1,6 @@
-"""Check stream performance and XC7 budgets against the reproducible reports."""
+"""Check the pipeline schedule, XC7 mapped area, and ECP5 routed clock separately."""
 import csv
+import json
 from pathlib import Path
 
 
@@ -46,7 +47,8 @@ for r in clean:
 # Independent internal handshake counts, checked against the largest external run.
 names = ("Reader", "Difference", "Reducer", "Writer")
 n, count, _, first, last, overlap = (int(clean[-1][key]) for key in fields)
-events = [line.split() for line in Path("build/activity.log").read_text().splitlines()
+activity = Path("build/activity.log").read_text().splitlines()
+events = [line.split() for line in activity
           if line.startswith(("STAGE ", "OVERLAP "))]
 if len(events) != 5 or events[-1] != ["OVERLAP", str(overlap)]:
     raise ValueError("missing or inconsistent activity trace")
@@ -58,8 +60,35 @@ for k, name in enumerate(names):
             or int(start) != (first if k == 3 else 1+k) or int(end) != last-3+k):
         raise ValueError(f"inconsistent activity for {name}")
     report.append(f"{name} {active} {start} {end}")
-report += [f"All four stages transfer together on {overlap} cycles. PASS",
-           "", "100 MHz (10 ns) physical clock target | UNVERIFIED | No routed timing report."]
+report.append(f"All four stages transfer together on {overlap} cycles. PASS")
+
+# Compare timestamped RTL transfers with the clock and per-block budgets.
+timestamps, = [s.split()[1:] for s in activity if s.startswith("INTERVALS_NS ")]
+sample_ns, word_ns, first_ns, input_ns, job_ns = map(int, timestamps)
+if (sample_ns, word_ns, first_ns, input_ns, job_ns) != (10, 160, 190, n*10, last*10):
+    raise ValueError("10 ns RTL transfer schedule failed")
+report += ["", "RTL throughput | simulated time | clean PIPE=1 | 100 MHz",
+           f"Input target 1 sample/clock, measured {sample_ns} ns/sample "
+           f"({1000/sample_ns:.3f} MSamples/s while reading) | MET",
+           f"Output target 1 record/16 clocks, measured {word_ns} ns/record "
+           f"({1000/word_ns:.3f} Mrecords/s after fill) | MET",
+           f"First output {first_ns} ns | last input {input_ns} ns | last output {job_ns} ns",
+           f"Job limit {(n+3)*10} ns | measured {job_ns} ns | "
+           f"{1000*n/job_ns:.3f} MSamples/s including fill and drain | MET",
+           "", "ECP5 routed internal clock | 100 MHz required | results/timing/route.rpt"]
+for name in ("base", "pipe"):
+    data = json.loads(Path(f"results/timing/{name}.json").read_text())
+    timing, = data["fmax"].values()
+    required, achieved = timing["constraint"], timing["achieved"]
+    passed = required == 100 and achieved >= required
+    report.append(f"{name} goal {required} MHz | estimated Fmax {achieved:.3f} MHz | "
+                  f"period {1000/achieved:.3f} ns | " + ("MET" if passed else "UNMET"))
+    if not passed:
+        failures.append(f"ECP5 {name} clock")
+report += ["XC7Z020 100 MHz routed evidence | UNMET (Vivado run unavailable)",
+           "XC7 counts are Yosys mapping results. ECP5 timing excludes board I/O.",
+           "src/features.cpp is supplementary. No Vitis hardware results are included."]
+
 text = "\n".join(report) + "\n"
 Path("results/evaluation.txt").write_text(text)
 print(text, end="")

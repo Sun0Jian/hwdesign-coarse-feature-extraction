@@ -30,11 +30,19 @@ Each full pass has **29 valid jobs, 1,278,752 samples and 79,922 expected record
 
 ## Stage activity and budget checks
 
-`make activity` runs a standalone [SystemVerilog test](../tests/stage_tb.sv) on the handwritten pipeline. It sends an ascending ramp from 0 to 65,535 with the sink always ready. Before each rising edge it records input acceptance, the two internal FIFO pops and output acceptance. The test checks all 4,096 ramp records. For each zero-based block `b`, the expected mean is `16b + 7` and both the range and the total variation are 15. It tracks the first and last transfer, the gap between transfers, active cycles per stage and cycles when all four transfer together. Simulation delays order the stimulus and the sampling edges. They do not represent FPGA propagation delays.
+`make activity` runs a separate [SystemVerilog test](../tests/stage_tb.sv) with a 5 ns half-period. It drives a ramp from 0 to 65,535 with the sink always ready. It counts input handshakes, both internal FIFO pops and output handshakes. For each zero-based block `b`, the expected mean is `16b + 7`. The expected range and total variation are both 15.
 
-`make evaluate` runs the full regression and the activity test. The [checker](../scripts/evaluate.py) compares the internal counters with the independent input/output measurements in [cycles.csv](../results/cycles.csv). It checks both mapped configurations against the [resource budget](../results/README.md#resource-budget) and exits with a failure if an area limit or schedule check fails. It records the physical clock as unverified because the flow does not perform place and route. The [evaluation report](../results/evaluation.txt) gives the numeric results.
+The test timestamps rising edges using `$time`. The [schedule](../results/evaluation.txt) must show inputs every 10 ns and outputs every 160 ns. The first output is due at 190 ns and the last at 655,390 ns after the command. These checks test the cycle schedule in a functional simulator.
 
-The [Makefile](../Makefile) excludes the activity test from synthesis. No Vitis step runs under `make all`, `make evaluate` or `make activity`.
+`make evaluate` runs the full regression, activity test and ECP5 route. The [checker](../scripts/evaluate.py) compares the internal counters to [cycles.csv](../results/cycles.csv) and checks both Yosys XC7 mappings against the [fixed area limits](../results/README.md#resource-budget). A missed transfer, exceeded resource cap or sub-100 MHz ECP5 internal clock fails the build.
+
+## Routed timing
+
+`make timing` runs [the timing script](../scripts/route.py) separately on `PIPE=0` and `PIPE=1`. It uses nextpnr-ecp5 with the [10 ns clock constraint](../results/clock.xdc) and checks the final JSON timing data against the reported critical path. The threshold for the internal clock is 100 MHz. The completed route is on ECP5, independently of the XC7 resource mapping. The [report](../results/timing/route.rpt) includes the tool versions, source hashes and timing excerpts. The native JSON files contain the full path segments. Intermediate files stay in `build/route/`.
+
+The optional [`make xc7-timing` flow](../scripts/xc7_timing.tcl) uses Vivado to implement the RTL pipeline out of context on `xc7z020clg400-1`. It reads the same constraint and checks the worst setup and hold paths between registers on `clk`. Review `build/xc7/route_status.rpt` and `build/xc7/timing_summary.rpt` after a run. This flow was not run, so the requirement for XC7-specific timing evidence remains unmet.
+
+No Vitis step runs under `make all`, `make evaluate` or `make timing`.
 
 ## Supplementary CPU tests
 
@@ -54,7 +62,7 @@ make test-ap AP_INCLUDE="$PWD/build/aplib/hls4ml/templates/vivado/ap_types"
 
 ### Vitis synthesis and C/RTL co-simulation
 
-These optional experiments would evaluate the AXI interfaces and loop scheduling of the [supplementary C++ kernels](../src/features.cpp). They have not been run. All hardware measurements in the [report](../results/README.md) come from the handwritten RTL and its mapped netlists.
+These optional experiments would evaluate the AXI interfaces and loop scheduling of the [supplementary C++ kernels](../src/features.cpp). They have not been run. All [hardware measurements](../results/README.md) come from the handwritten RTL, its XC7 mapping and its separate ECP5 route.
 
 The [Tcl flow](../scripts/hls.tcl) targets `xc7z020clg400-1` with a 10 ns constraint. To try it on an NYU EDA server, use the [course environment](https://sdrangan.github.io/hwdesign/docs/support/nyuremote/launching.html) and run these commands from the repository root in a path without spaces.
 

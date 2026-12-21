@@ -1,8 +1,14 @@
 # Module definitions and integration
 
+**Final hardware.** [`rtl/feature_stream.sv`](../rtl/feature_stream.sv) defines the entire measured IP. [`src/features.cpp`](../src/features.cpp) is supplementary C++ for CPU comparison only. Its AXI directives and HLS loops were not synthesized or co-simulated in Vitis.
+
+## Evaluation requirements
+
+With an always-ready receiver, the pipeline must accept a 16-bit sample on each 10 ns clock and emit one 64-bit word every 16 clocks after startup. The throughput targets are 100 million samples/s while reading and 6.25 million records/s in steady state. Internal post-route timing must support at least 100 MHz. The XC7 area limits are 448 LUT1–6 primitives, 364 flip-flops, 86 CARRY4s, zero block RAMs and zero DSPs. The [evaluation](../results/README.md#goal-versus-result) distinguishes the XC7 area measurements from the ECP5 register timing test.
+
 ## RTL interface
 
-The final IP is [`feature_stream`](../rtl/feature_stream.sv). Both the baseline (`PIPE=0`) and pipeline (`PIPE=1`) use the command and data ports below. Each transfer occurs on a rising edge with both valid and ready high.
+Both the baseline (`PIPE=0`) and pipeline (`PIPE=1`) use the command and data ports below. Each transfer occurs on a rising edge with both valid and ready high.
 
 | Ports | Contract |
 |---|---|
@@ -45,7 +51,7 @@ For `PIPE=1`, three registered two-entry FIFOs separate the stages. A full queue
 
 ## Supplementary HLS interface
 
-The [C++ kernels](../src/features.cpp) passed CPU tests. The AXI ports below describe the directives in those sources. Generating and testing the AXI hardware in Vitis is [future work](testbench.md#future-work).
+The following AXI interface is a proposal in [`src/features.cpp`](../src/features.cpp). All measured RTL ports appear in the [stream interface](#rtl-interface). Generating and testing the AXI hardware in Vitis is [future work](testbench.md#future-work).
 
 The two C-linkage functions [feature_base and feature_pipe](../src/features.cpp) take `const uint16_t *samples`, `uint64_t *records` and `uint32_t n`, in that order. The return type is `int`. Status 0 means success. Status 1 means an invalid sample count. For a valid count the caller supplies nonoverlapping, suitably aligned buffers of at least `2*n` and `8*(n/16)` bytes. Each kernel validates the count only. The host owns address validation.
 

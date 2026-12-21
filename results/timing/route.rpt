@@ -1,0 +1,53 @@
+Post-route internal clock timing | feature_stream | ECP5 LFE5U-25F-6CABGA381
+Clock goal >= 100.00 MHz | 10.000 ns | clk rising edge to rising edge
+Automatic pin placement. No external input or output delay constraints.
+These estimates cover the ECP5 synchronous paths only. No XC7 timing claim.
+Yosys 0.72
+"yowasp-nextpnr-ecp5" -- Next Generation Place and Route (Version nextpnr-0.11.1)
+RTL SHA-256  ae96d5ab57e5ca4df4fb073a840ece2e284c0b3a97e52227948c79f40f21aaa3
+XDC SHA-256  1bea097734db89e76fbf1a7fcaefe8469d89466752a41b64ee9c6fe74f2b29c1
+Options  --25k --package CABGA381 --speed 6 --seed 1 --threads 1 --sdc results/clock.xdc
+
+PIPE=0 | base | PASS
+Post-route Fmax 118.582 MHz | critical path 8.433 ns | period margin +1.567 ns
+Start  unread_TRELLIS_FF_Q_12
+End    unread_TRELLIS_FF_Q_6
+Native report  base.json  SHA-256 666572290484c188078e9819cd4f1cd1bac53c1276a5dbcb50f53ca737a3ad8e
+Selected nextpnr output (routing phase and final timing)
+Info: constraining clock net 'clk' to 100.00 MHz
+Info: Routing complete.
+Info: Critical path report for clock '$glbnet$clk$TRELLIS_IO_IN' (posedge -> posedge):
+Info: 2.20 ns logic, 6.24 ns routing
+Info: Critical path report for cross-domain path '<async>' -> '<async>':
+Info: 0.73 ns logic, 8.31 ns routing
+Info: Critical path report for cross-domain path '<async>' -> 'posedge $glbnet$clk$TRELLIS_IO_IN':
+Info: 2.63 ns logic, 8.68 ns routing
+Info: Critical path report for cross-domain path 'posedge $glbnet$clk$TRELLIS_IO_IN' -> '<async>':
+Info: 1.25 ns logic, 6.33 ns routing
+Info: Max frequency for clock '$glbnet$clk$TRELLIS_IO_IN': 118.58 MHz (PASS at 100.00 MHz)
+Info: Max delay <async>                           -> <async>                          : 9.04 ns
+Info: Max delay <async>                           -> posedge $glbnet$clk$TRELLIS_IO_IN: 11.31 ns
+Info: Max delay posedge $glbnet$clk$TRELLIS_IO_IN -> <async>                          : 7.58 ns
+Info: Program finished normally.
+
+PIPE=1 | pipe | PASS
+Post-route Fmax 113.135 MHz | critical path 8.839 ns | period margin +1.161 ns
+Start  pipelined.pairs.front_TRELLIS_FF_Q
+End    m_data_TRELLIS_FF_Q_32
+Native report  pipe.json  SHA-256 983d5fa7533b828fb8d079e07041ea7249ad54364378df543c0e0ccee6c45a74
+Selected nextpnr output (routing phase and final timing)
+Info: constraining clock net 'clk' to 100.00 MHz
+Info: Routing complete.
+Info: Critical path report for clock '$glbnet$clk$TRELLIS_IO_IN' (posedge -> posedge):
+Info: 3.90 ns logic, 4.94 ns routing
+Info: Critical path report for cross-domain path '<async>' -> '<async>':
+Info: 0.73 ns logic, 6.28 ns routing
+Info: Critical path report for cross-domain path '<async>' -> 'posedge $glbnet$clk$TRELLIS_IO_IN':
+Info: 2.19 ns logic, 8.38 ns routing
+Info: Critical path report for cross-domain path 'posedge $glbnet$clk$TRELLIS_IO_IN' -> '<async>':
+Info: 1.25 ns logic, 4.13 ns routing
+Info: Max frequency for clock '$glbnet$clk$TRELLIS_IO_IN': 113.13 MHz (PASS at 100.00 MHz)
+Info: Max delay <async>                           -> <async>                          : 7.01 ns
+Info: Max delay <async>                           -> posedge $glbnet$clk$TRELLIS_IO_IN: 10.57 ns
+Info: Max delay posedge $glbnet$clk$TRELLIS_IO_IN -> <async>                          : 5.38 ns
+Info: Program finished normally.

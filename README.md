@@ -2,24 +2,27 @@
 
 Jian Sun, NYU Advanced Hardware Design, Fall 2026. Individual project with instructor approval.
 
-**The final hardware is the handwritten SystemVerilog [`feature_stream` core](rtl/feature_stream.sv).** It accepts one unsigned 16-bit sample at a time. Every 16 samples it emits a 64-bit record containing the mean, range and total variation. Variation distinguishes a single step from rapid switching even when the two signals have the same mean and range.
+**The final IP is [`rtl/feature_stream.sv`](rtl/feature_stream.sv).** It accepts one unsigned 16-bit sample at a time. Every 16 samples it emits a 64-bit word containing the mean, range and total variation. The variation distinguishes a step from rapid switching when the mean and range are identical.
 
-With continuous input and a ready receiver, the pipeline accepted one sample per clock and produced one record every 16 clocks. For 65,536 samples it took **65,539 cycles** versus **69,632 cycles** for the baseline. The extra buffering and control cost 120 LUT primitives and 153 flip-flops.
+[`src/features.cpp`](src/features.cpp) is **supplementary C++**. It passed CPU tests. Vitis HLS synthesis and C/RTL co-simulation have not been run. All hardware results below come from the handwritten SystemVerilog.
 
-## Goals and results
+## Throughput goals, clock requirement and resource budget
 
-The table summarizes the [measured results](results/evaluation.txt) for the handwritten pipeline (`PIPE=1`). N is the number of input samples. Cycle targets assume a continuous source and a ready sink.
+The pipeline (`PIPE=1`) must accept one sample per cycle and produce one record every 16 cycles under continuous traffic with a ready sink. The clock requirement is **100 MHz**, or **10.000 ns** per cycle. [`results/clock.xdc`](results/clock.xdc) sets the clock used during place and route. See the [routed timing report](results/timing/route.rpt), [automated checks](results/evaluation.txt) and [goal-by-goal evaluation](results/README.md#goal-versus-result).
 
-| Metric | Goal or budget | Observed result | Status |
+| Metric and test | Required goal or budget | Pipeline result | Verdict |
 |---|---|---|---|
-| Input throughput | 1 sample per clock (input II = 1) | 65,536 consecutive transfers, zero gaps | **PASS** |
-| Output cadence | 1 record every 16 cycles after startup | First on cycle 19, then every 16 cycles | **PASS** |
-| Job latency | `N + 3` cycles | 65,539 cycles at maximum N. All four lengths match | **PASS** |
-| LUT1–6 / flip-flops | ≤448 / ≤364 | 344 / 335 | **PASS** |
-| CARRY4 / BRAM / DSP | ≤86 / 0 / 0 | 43 / 0 / 0 | **PASS** |
-| Physical clock | 100 MHz (10 ns) on XC7Z020 | No post-route timing report | **UNVERIFIED** |
+| Input throughput, RTL | 1 sample/clock, 100 MSamples/s at 100 MHz | 65,536 transfers 10 ns apart, zero gaps | **MET** |
+| Output throughput, RTL | 1 record/16 clocks, 6.25 Mrecords/s at 100 MHz | 4,096 records, 160 ns apart after startup | **MET** |
+| Batch time, 65,536 samples | ≤65,539 clocks at 10 ns | 65,539 clocks, 655.390 µs in simulation | **MET** |
+| Internal clock, routed ECP5 | ≥100 MHz | 113.135 MHz estimated maximum, 8.839 ns path | **MET** |
+| XC7 LUT1–6 | ≤448 | 344 | **MET** |
+| XC7 flip-flops | ≤364 | 335 | **MET** |
+| XC7 CARRY4 | ≤86 | 43 | **MET** |
+| XC7 block RAM and DSP | 0 of each | 0 of each | **MET** |
+| Original XC7Z020 timing evidence | Post-route setup and hold at 100 MHz | No Vivado route for this device | **UNMET** |
 
-The original plan set no numeric area cap. For this evaluation, the budget is twice the cost of one baseline core. The [results report](results/README.md#resource-budget) explains the choice and the remaining headroom. The [stage measurements](results/README.md#stage-activity-and-job-latency) explain why the pipeline adds only three cycles to the input length.
+Both RTL configurations passed the XC7 resource budget. The limits, fixed during evaluation at twice the original baseline cost, are 448 LUTs, 364 flip-flops, 86 carry cells, zero BRAM and zero DSP. [Resource calculations](results/README.md#resource-budget) show the derivation. Yosys mapped the core to XC7 for area. A separate nextpnr run routed the same RTL on an ECP5-25F for the internal clock test. **XC7 timing remains untested.** The ECP5 report covers register paths. It cannot establish board I/O timing or a measured board data rate.
 
 ## Final RTL implementation
 
@@ -30,7 +33,7 @@ Both configurations use the same [command and ready/valid ports](plans/modules.m
 | `PIPE=0` · baseline | Pause input for each output transfer | [XC7 synthesis](results/xc7_base.json) |
 | `PIPE=1` · pipeline (default) | Overlap reading, differencing, reduction and writing through three two-entry FIFOs | [XC7 synthesis](results/xc7_pipe.json) |
 
-[Verilator tests](results/verification.txt) checked both RTL configurations before and after Yosys mapped them to Xilinx 7-series cells. Each passed 79,922 record comparisons per traffic mode. The [cycle counts](results/cycles.csv) and [resource counts](results/resources.csv) cover the stream core. External memory, AXI adapters and physical timing are outside those measurements.
+[Verilator tests](results/verification.txt) checked both RTL configurations before and after Yosys mapped them to Xilinx 7-series cells. Each passed 79,922 record comparisons per traffic mode. The [cycle counts](results/cycles.csv) and [XC7 resource counts](results/resources.csv) cover only the stream core. External memory and AXI adapters are outside the measurement boundary.
 
 The [historical proposal](plans/initial_plan.md) described an HLS memory interface. Using explicit RTL queues made it possible to measure overlap and test backpressure directly. The [design history](plans/milestones.md#why-the-design-changed) explains the change and the role of the supplementary C++ kernels.
 
@@ -83,23 +86,23 @@ On a continuous stream, the baseline accepts 16 samples and uses one more cycle 
 | [Baseline](results/xc7_base.json) | 224 | 182 | 43 | 0 | 0 |
 | [Pipeline](results/xc7_pipe.json) | 344 | 335 | 43 | 0 | 0 |
 
-The short queues use registers. The smaller baseline suits sources that can pause between blocks. The [100 MHz throughput estimates](results/README.md#measurement-limits) are projections at the target clock.
+The pipeline spends 120 additional LUTs and 153 additional flip-flops to remove input gaps. The smaller baseline suits isolated blocks. [Stage activity](results/README.md#stage-activity-and-job-latency) explains the three extra cycles per batch. The [timing comparison](results/README.md#routed-clock-test) explains why faster throughput at the same clock can coexist with a lower maximum clock.
 
 ## Reproduce the RTL results
 
-`make all` runs RTL simulation, synthesis, netlist checks, portable C++ tests and the [performance and resource checks](scripts/evaluate.py). It needs no Vitis installation or vendor headers.
+`make all` runs RTL simulation, XC7 synthesis and functional netlist tests, ECP5 place and route, portable C++ tests and the [goal checks](scripts/evaluate.py). The default flow uses open-source tools.
 
-Use Linux, GNU Make, a C++20 compiler, Python 3, Verilator 5 and Yosys with XC7 cell models. The following commands reproduce the tested tool set on x86-64 Linux from the repository root. The wheel-based build used Python 3.12, GCC 14 and GNU Make 4.4.1. Verilator uses C++20 coroutines for the separate SystemVerilog activity test. No SystemC library is needed.
+Use Linux, GNU Make, a C++20 compiler, Python 3, Verilator 5, Yosys with XC7 cell models and nextpnr-ecp5. The following commands reproduce the tested tool set on x86-64 Linux from the repository root. The wheel-based build used Python 3.12, GCC 14 and GNU Make 4.4.1. Verilator uses C++20 coroutines for the separate SystemVerilog activity test. No SystemC library is needed.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --no-deps verilator==5.54.0
-python -m pip install yowasp-yosys==0.72.0.0.post1310
-make -j2 all VERILATOR=verilator-cli YOSYS=yowasp-yosys
+python -m pip install yowasp-yosys==0.72.0.0.post1310 yowasp-nextpnr-ecp5==0.11.1.0.post826
+make -j2 all VERILATOR=verilator-cli YOSYS=yowasp-yosys NEXTPNR=yowasp-nextpnr-ecp5
 ```
 
-With native Verilator and Yosys, run `make -j2 all`. If needed, set `XC7_CELLS` to the matching Yosys `xilinx/cells_sim.v`. Build products go in `build/`. Run `make clean` to remove that directory. The [Makefile](Makefile) provides separate targets.
+With native Verilator, Yosys and nextpnr-ecp5, run `make -j2 all`. If needed, set `XC7_CELLS` to the matching Yosys `xilinx/cells_sim.v`. Build products go in `build/`. Run `make clean` to remove that directory. The [Makefile](Makefile) provides separate targets.
 
 | Target | Action |
 |---|---|
@@ -107,8 +110,11 @@ With native Verilator and Yosys, run `make -j2 all`. If needed, set `XC7_CELLS` 
 | `make sim` | Run both RTL designs with continuous traffic, gaps, downstream stalls and an abort |
 | `make synth` | Map both RTL designs to Xilinx 7-series cells in Yosys |
 | `make gates` | Simulate both mapped netlists and compare their transcripts with the RTL runs |
-| `make activity` | Count the four stages’ transfers in an independent [RTL test](tests/stage_tb.sv) |
+| `make activity` | Measure stage transfers and timestamps with the [10 ns RTL test](tests/stage_tb.sv) |
+| `make timing` | Route both configurations on ECP5 with the [shared clock constraint](results/clock.xdc) and regenerate the [timing report](results/timing/route.rpt) |
 | `make all` or `make evaluate` | Run the tests, rebuild [cycle and area tables](scripts/reports.py) and check the goals in [evaluation.txt](results/evaluation.txt) |
+
+A separate `make xc7-timing` target is available for [Vivado out-of-context implementation](scripts/xc7_timing.tcl). It requires Vivado, uses the same clock constraint and writes reports to `build/xc7/`. This optional run has not been performed.
 
 ## Supplementary HLS implementation
 

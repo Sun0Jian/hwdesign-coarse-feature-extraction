@@ -11,6 +11,7 @@ The final IP is the [SystemVerilog stream core](../rtl/feature_stream.sv), evalu
 | 3. Integrate the four C++ stages | Unit tests verify each boundary. Both C++ kernels reproduce all words using 20-bit accumulators in CPU simulation. | [Stage tests](../tests/stages.cpp) and [typed simulation](../results/ap_types.txt) |
 | 4. Verify the RTL controller and datapath | Run both ready/valid implementations with and without stalls. Check overlap, reset recovery and final completion. | [RTL](../rtl/feature_stream.sv), [driver](../tests/rtl_tb.cpp) and [transcripts](../results/verification.txt) |
 | 5. Evaluate the RTL and mapped netlists | Map both cores to the same XC7 library. Replay every test after synthesis. Compare latency, steady period and area. | [Cycles](../results/cycles.csv), [area](../results/resources.csv) and [interpretation](../results/README.md) |
+| 6. Test the clock constraint | Route both RTL configurations on ECP5 and check internal register timing at 100 MHz. | [Constraint](../results/clock.xdc) and [routed report](../results/timing/route.rpt) |
 
 ## Why the design changed
 
@@ -23,6 +24,6 @@ For 65,536 samples with no stalls, the [RTL testbench](../tests/rtl_tb.cpp) coun
 ## Future work
 
 - Synthesize both supplementary HLS kernels in Vitis and run C/RTL co-simulation with and without AXI stalls. Compare achieved loop II, timing estimates and resource use against the original goals. The [optional procedure](testbench.md#future-work) defines these experiments.
-- Place and route the RTL to measure achievable clock frequency. The 100 MHz examples in the report use an assumed frequency.
+- Run the [Vivado XC7Z020 timing flow](../scripts/xc7_timing.tcl) and check internal setup and hold with the same 10 ns constraint. The completed ECP5 route provides timing evidence for that device only.
 - For a regular 3D scalar grid, first define whether variation includes neighbors across tile boundaries. A raster scan can reuse the previous sample, row and plane for the three spatial differences. Measure the additional buffering per grid size before adopting it.
 - For a narrow serial input, explore a bit-serial accumulator. Carry and comparison state must persist across bits. Compare area and complete samples per second at the same precision. The current design handles a whole 16-bit sample per input beat.

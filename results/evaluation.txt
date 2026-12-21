@@ -28,4 +28,15 @@ Reducer 65536 3 65538
 Writer 4096 19 65539
 All four stages transfer together on 4095 cycles. PASS
 
-100 MHz (10 ns) physical clock target | UNVERIFIED | No routed timing report.
+RTL throughput | simulated time | clean PIPE=1 | 100 MHz
+Input target 1 sample/clock, measured 10 ns/sample (100.000 MSamples/s while reading) | MET
+Output target 1 record/16 clocks, measured 160 ns/record (6.250 Mrecords/s after fill) | MET
+First output 190 ns | last input 655360 ns | last output 655390 ns
+Job limit 655390 ns | measured 655390 ns | 99.995 MSamples/s including fill and drain | MET
+
+ECP5 routed internal clock | 100 MHz required | results/timing/route.rpt
+base goal 100 MHz | estimated Fmax 118.582 MHz | period 8.433 ns | MET
+pipe goal 100 MHz | estimated Fmax 113.135 MHz | period 8.839 ns | MET
+XC7Z020 100 MHz routed evidence | UNMET (Vivado run unavailable)
+XC7 counts are Yosys mapping results. ECP5 timing excludes board I/O.
+src/features.cpp is supplementary. No Vitis hardware results are included.

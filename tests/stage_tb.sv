@@ -1,8 +1,11 @@
-// Independent activity measurement. Delays only order simulator events.
+// Record transfers and simulated time at 100 MHz. No routed delays in this test.
 // The ordinary RTL and netlist regressions check the numerical results.
 module stage_tb;
+    timeunit 1ns;
+    timeprecision 1ps;
     localparam int N = 65536;
     bit clk, rst, cmd_valid, s_valid;
+    always #5ns clk = ~clk;
     bit [15:0] sample;
     wire cmd_ready, done, error, s_ready, m_valid, m_last;
     wire [63:0] record;
@@ -19,14 +22,31 @@ module stage_tb;
     int first_edge[4], last_edge[4], transfers[4];
     int cycle, overlap;
 
+    time cmd_at, input_at, first_at, output_at, input_period, record_period;
     task automatic tick;
-        clk = 1;
-        #1;
-        clk = 0;
-        #1;
+        @(posedge clk);
+        if (cmd_valid && cmd_ready) cmd_at = $time;
+        if (s_valid && s_ready) begin
+            if (input_at != 0) begin
+                input_period = $time - input_at;
+                if (input_period != 10ns) $fatal(1, "missed 10 ns sample interval");
+            end
+            input_at = $time;
+        end
+        if (m_valid) begin
+            if (output_at == 0) first_at = $time;
+            else begin
+                record_period = $time - output_at;
+                if (record_period != 160ns) $fatal(1, "missed 160 ns record interval");
+            end
+            output_at = $time;
+        end
+        @(negedge clk);
     endtask
 
     initial begin
+        input_at = 0;
+        output_at = 0;
         cycle = 0;
         overlap = 0;
         for (int k = 0; k < 4; k++) transfers[k] = 0;
@@ -72,6 +92,10 @@ module stage_tb;
             $display("STAGE %0d %0d %0d %0d", k, transfers[k], first_edge[k], last_edge[k]);
         end
         $display("OVERLAP %0d", overlap);
+        if (input_at-cmd_at != N*10ns || first_at-cmd_at != 190ns ||
+            output_at-cmd_at != (N+3)*10ns) $fatal(1, "incorrect elapsed time");
+        $display("INTERVALS_NS %0d %0d %0d %0d %0d", input_period, record_period,
+                 first_at-cmd_at, input_at-cmd_at, output_at-cmd_at);
         $finish;
     end
 endmodule
