@@ -1,0 +1,53 @@
+Tool versions
+Python 3.12.16
+g++ (Debian 14.2.0-19) 14.2.0
+Verilator 5.054 2026-11-01 rev vUNKNOWN-built20261210-bbb60a4 (mod)
+Yosys 0.72
+
+Reference and native C++
+Python PASS  valid_jobs=29  invalid_vectors=8  blocks=79922  samples=1278752  seeds=6463,9143
+Step and reverse both (8,16,16). Alternating (8,16,240). Maximum TV 983025.
+Reader, difference, reducer, writer, null-buffer rejection PASS
+feature_base PASS  valid_jobs=29  invalid_jobs=8  records=79922  untouched_tail=PASS
+feature_pipe PASS  valid_jobs=29  invalid_jobs=8  records=79922  untouched_tail=PASS
+
+RTL base
+mode samples words first cycles period input_gaps overlap in_blocked out_blocked
+clean 16 1 17 17 0 0 0 0 0
+clean 256 16 17 272 17 15 0 15 0
+clean 4096 256 17 4352 17 255 0 255 0
+clean 65536 4096 17 69632 17 4095 0 4095 0
+PASS base clean jobs=29 invalid=8 samples=1278752 records=79922 in_blocked=79893 out_blocked=0
+stall 16 1 97 97 0 3 0 0 77
+stall 256 16 97 405 0 148 0 92 80
+stall 4096 256 97 5498 0 1400 0 345 143
+stall 65536 4096 97 86701 0 21164 0 4584 1417
+PASS base stall jobs=29 invalid=8 samples=1278752 records=79922 in_blocked=90027 out_blocked=28435
+PASS reset during backpressure, recovery and final idle
+Mapped XC7 simulation base: identical transcript
+
+RTL pipe
+mode samples words first cycles period input_gaps overlap in_blocked out_blocked
+clean 16 1 19 19 0 0 0 0 0
+clean 256 16 19 259 16 0 15 0 0
+clean 4096 256 19 4099 16 0 255 0 0
+clean 65536 4096 19 65539 16 0 4095 0 0
+PASS pipe clean jobs=29 invalid=8 samples=1278752 records=79922 in_blocked=0 out_blocked=0
+stall 16 1 97 97 0 3 0 0 75
+stall 256 16 97 354 0 95 10 31 78
+stall 4096 256 97 5195 0 1096 203 29 169
+stall 65536 4096 97 82172 0 16633 3256 39 1417
+PASS pipe stall jobs=29 invalid=8 samples=1278752 records=79922 in_blocked=860 out_blocked=28348
+PASS reset during backpressure, recovery and final idle
+Mapped XC7 simulation pipe: identical transcript
+
+SHA-256 of exact inputs used for this run
+668f68a5889cff944f9542005de38396da492a1908b0e75d5bbd85c758dcea19  src/features.cpp
+c00e118c87eea71cccc2e36aa37c795770526233900a9d6d07f23922162b7b80  src/features.hpp
+ae96d5ab57e5ca4df4fb073a840ece2e284c0b3a97e52227948c79f40f21aaa3  rtl/feature_stream.sv
+7f2298560758a9750c8c5b98dfba6d78bfae1e51c09272e93f77880ab661038e  tests/vectors.py
+9ba7c34d002138055e6b841fc153f6f8db829488259bc78078a7ea65c8e0ee6b  tests/jobs.hpp
+2f5c3b78aa18763786d9f083be3c9dbae60262f73a2cddf40e5b1b03d3287584  tests/kernel_tb.cpp
+242aed07af85fd84f4b4f8a30827fce9c2718de7f421b5d10a2132802d3b6558  tests/stages.cpp
+b5de36a9d6821f80429e9eb0993d3ee10b42366e435e235eeba2403d23a2ff77  tests/rtl_tb.cpp
+9d55706a20877b23cfdd0f531a20ebbd89df1cc8ac233b49eef23cc43b4a4730  build/vectors.txt

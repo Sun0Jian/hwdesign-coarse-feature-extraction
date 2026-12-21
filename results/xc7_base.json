@@ -1,0 +1,54 @@
+{
+  "creator": "Yosys 0.72 / git sha1 fef57373c",
+  "invocation": "stat -json -tech xilinx ",
+  "modules": {
+    "\\feature_stream": {
+      "num_wires": 593,
+      "num_wire_bits": 1062,
+      "num_pub_wires": 28,
+      "num_pub_wire_bits": 336,
+      "num_ports": 14,
+      "num_port_bits": 123,
+      "num_memories": 0,
+      "num_memory_bits": 0,
+      "num_processes": 0,
+      "num_cells": 481,
+      "num_submodules": 0,
+      "num_cells_by_type": {
+        "CARRY4": 43,
+        "FDRE": 182,
+        "INV": 32,
+        "LUT2": 43,
+        "LUT3": 27,
+        "LUT4": 41,
+        "LUT5": 39,
+        "LUT6": 74
+      },
+      "estimated_num_lc": 181
+    }
+  },
+  "design": {
+    "num_wires": 593,
+    "num_wire_bits": 1062,
+    "num_pub_wires": 28,
+    "num_pub_wire_bits": 336,
+    "num_ports": 14,
+    "num_port_bits": 123,
+    "num_memories": 0,
+    "num_memory_bits": 0,
+    "num_processes": 0,
+    "num_cells": 481,
+    "num_submodules": 0,
+    "num_cells_by_type": {
+      "CARRY4": 43,
+      "FDRE": 182,
+      "INV": 32,
+      "LUT2": 43,
+      "LUT3": 27,
+      "LUT4": 41,
+      "LUT5": 39,
+      "LUT6": 74
+    },
+    "estimated_num_lc": 181
+  }
+}

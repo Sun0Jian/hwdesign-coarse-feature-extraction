@@ -1,0 +1,16 @@
+/build/
+/.Xil/
+*.jou
+*.log
+__pycache__/
+*.pyc
+*.vcd
+*.wdb
+*.wcfg
+*.str
+*.vvp
+*.rpt.bak
+.DS_Store
+/.venv/
+/.autopilot/
+/.vitis*/
