@@ -28,6 +28,14 @@ Each full pass has **29 valid jobs, 1,278,752 samples and 79,922 expected record
 - Separately start a 256-sample job, stop the sink for 90 cycles, check propagation back to the source and reset the blocked core. Require an empty idle interface before the regular suite.
 - With continuous traffic, check first and last cycle, period, input gaps and simultaneous handshakes against the expected schedules in the [results](../results/README.md). The pipeline must accept one sample per cycle without gaps under these conditions. Require the mapped and RTL transcripts to agree exactly.
 
+## Stage activity and budget checks
+
+`make activity` runs a standalone [SystemVerilog test](../tests/stage_tb.sv) on the handwritten pipeline. It sends an ascending ramp from 0 to 65,535 with the sink always ready. Before each rising edge it records input acceptance, the two internal FIFO pops and output acceptance. The test checks all 4,096 ramp records. For each zero-based block `b`, the expected mean is `16b + 7` and both the range and the total variation are 15. It tracks the first and last transfer, the gap between transfers, active cycles per stage and cycles when all four transfer together. Simulation delays order the stimulus and the sampling edges. They do not represent FPGA propagation delays.
+
+`make evaluate` runs the full regression and the activity test. The [checker](../scripts/evaluate.py) compares the internal counters with the independent input/output measurements in [cycles.csv](../results/cycles.csv). It checks both mapped configurations against the [resource budget](../results/README.md#resource-budget) and exits with a failure if an area limit or schedule check fails. It records the physical clock as unverified because the flow does not perform place and route. The [evaluation report](../results/evaluation.txt) gives the numeric results.
+
+The [Makefile](../Makefile) excludes the activity test from synthesis. No Vitis step runs under `make all`, `make evaluate` or `make activity`.
+
 ## Supplementary CPU tests
 
 1. `make host` runs [module checks](../tests/stages.cpp) on the reader, pair generator, reducer and writer. They check token order, exact queue consumption, reset of the first difference, the contribution of the last sample, and an unchanged sentinel after the final store. Invalid counts are also passed to both tops with null pointers.

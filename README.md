@@ -6,6 +6,21 @@ Jian Sun, NYU Advanced Hardware Design, Fall 2026. Individual project with instr
 
 With continuous input and a ready receiver, the pipeline accepted one sample per clock and produced one record every 16 clocks. For 65,536 samples it took **65,539 cycles** versus **69,632 cycles** for the baseline. The extra buffering and control cost 120 LUT primitives and 153 flip-flops.
 
+## Goals and results
+
+The table summarizes the [measured results](results/evaluation.txt) for the handwritten pipeline (`PIPE=1`). N is the number of input samples. Cycle targets assume a continuous source and a ready sink.
+
+| Metric | Goal or budget | Observed result | Status |
+|---|---|---|---|
+| Input throughput | 1 sample per clock (input II = 1) | 65,536 consecutive transfers, zero gaps | **PASS** |
+| Output cadence | 1 record every 16 cycles after startup | First on cycle 19, then every 16 cycles | **PASS** |
+| Job latency | `N + 3` cycles | 65,539 cycles at maximum N. All four lengths match | **PASS** |
+| LUT1–6 / flip-flops | ≤448 / ≤364 | 344 / 335 | **PASS** |
+| CARRY4 / BRAM / DSP | ≤86 / 0 / 0 | 43 / 0 / 0 | **PASS** |
+| Physical clock | 100 MHz (10 ns) on XC7Z020 | No post-route timing report | **UNVERIFIED** |
+
+The original plan set no numeric area cap. For this evaluation, the budget is twice the cost of one baseline core. The [results report](results/README.md#resource-budget) explains the choice and the remaining headroom. The [stage measurements](results/README.md#stage-activity-and-job-latency) explain why the pipeline adds only three cycles to the input length.
+
 ## Final RTL implementation
 
 Both configurations use the same [command and ready/valid ports](plans/modules.md#rtl-interface). A controller supplies the sample count, streams the samples and drains the records. The core signals completion after the final output transfer and rejects invalid counts before any input transfer.
@@ -68,13 +83,13 @@ On a continuous stream, the baseline accepts 16 samples and uses one more cycle 
 | [Baseline](results/xc7_base.json) | 224 | 182 | 43 | 0 | 0 |
 | [Pipeline](results/xc7_pipe.json) | 344 | 335 | 43 | 0 | 0 |
 
-The short queues use registers. The pipeline can take continuous input while the receiver keeps up. The smaller baseline suits sources that can pause between blocks. [Results and limitations](results/README.md) explain the stall experiment and the throughput projections. **100 MHz is an assumed clock for those projections.** No routed timing result is available.
+The short queues use registers. The smaller baseline suits sources that can pause between blocks. The [100 MHz throughput estimates](results/README.md#measurement-limits) are projections at the target clock.
 
 ## Reproduce the RTL results
 
-`make all` runs the RTL simulations, synthesis, netlist checks and portable C++ tests without Vitis or vendor headers.
+`make all` runs RTL simulation, synthesis, netlist checks, portable C++ tests and the [performance and resource checks](scripts/evaluate.py). It needs no Vitis installation or vendor headers.
 
-Use Linux, GNU Make, a C++ compiler, Python 3, Verilator 5 and Yosys with XC7 cell models. The following commands reproduce the tested tool set on x86-64 Linux from the repository root. The wheel-based build used Python 3.12, GCC 14 and GNU Make 4.4.1. The testbench uses C++ only, so it does not need SystemC.
+Use Linux, GNU Make, a C++20 compiler, Python 3, Verilator 5 and Yosys with XC7 cell models. The following commands reproduce the tested tool set on x86-64 Linux from the repository root. The wheel-based build used Python 3.12, GCC 14 and GNU Make 4.4.1. Verilator uses C++20 coroutines for the separate SystemVerilog activity test. No SystemC library is needed.
 
 ```bash
 python3 -m venv .venv
@@ -92,7 +107,8 @@ With native Verilator and Yosys, run `make -j2 all`. If needed, set `XC7_CELLS` 
 | `make sim` | Run both RTL designs with continuous traffic, gaps, downstream stalls and an abort |
 | `make synth` | Map both RTL designs to Xilinx 7-series cells in Yosys |
 | `make gates` | Simulate both mapped netlists and compare their transcripts with the RTL runs |
-| `make all` | Run all four steps and regenerate the portable results with [reports.py](scripts/reports.py) |
+| `make activity` | Count the four stages’ transfers in an independent [RTL test](tests/stage_tb.sv) |
+| `make all` or `make evaluate` | Run the tests, rebuild [cycle and area tables](scripts/reports.py) and check the goals in [evaluation.txt](results/evaluation.txt) |
 
 ## Supplementary HLS implementation
 

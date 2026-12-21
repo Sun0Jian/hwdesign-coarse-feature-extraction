@@ -8,7 +8,7 @@ YOSYS ?= $(shell command -v yosys 2>/dev/null || echo yowasp-yosys)
 HOST_FLAGS = -Isrc -Itests -std=c++14 -O2 -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-unused-label -DFE_HOST_TEST
 RTL_FILES := rtl/feature_stream.sv
 .PHONY: all test host sim gates synth reports clean vitis vitis-stalls
-all: reports
+all: evaluate
 test: host sim
 
 build:
@@ -57,6 +57,19 @@ gates: sim build/g0/Vfeature_stream build/g1/Vfeature_stream
 reports: test synth gates
 	$(PYTHON) scripts/reports.py "$(VERILATOR)" "$(YOSYS)" "$(CXX)"
 
+# Observe internal handshakes in a separate testbench. No probes enter synthesis.
+.PHONY: activity evaluate
+build/activity/Vstage_tb: $(RTL_FILES) tests/stage_tb.sv | build
+	$(VERILATOR) --binary --timing -j 3 --top-module stage_tb --Mdir build/activity $^
+
+activity: build/activity/Vstage_tb
+	$< | tee build/activity.log
+
+evaluate: reports activity
+	$(PYTHON) scripts/evaluate.py
+
+# Optional CPU checks with HLS types. Vendor synthesis and co-simulation are
+# separate future experiments, outside the RTL evaluation.
 .PHONY: test-ap
 test-ap: build/vectors.txt
 	test -f "$(AP_INCLUDE)/ap_int.h"

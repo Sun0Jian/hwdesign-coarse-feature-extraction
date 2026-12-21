@@ -1,0 +1,31 @@
+XC7 stream core only | Yosys mapped primitive counts
+core resource limit actual spare status
+base LUT1_6 448 224 224 PASS
+base FF 364 182 182 PASS
+base CARRY4 86 43 43 PASS
+base DSP48 0 0 0 PASS
+base RAMB18 0 0 0 PASS
+base RAMB36 0 0 0 PASS
+pipe LUT1_6 448 344 104 PASS
+pipe FF 364 335 29 PASS
+pipe CARRY4 86 43 43 PASS
+pipe DSP48 0 0 0 PASS
+pipe RAMB18 0 0 0 PASS
+pipe RAMB36 0 0 0 PASS
+
+PIPE=1 | continuous input, ready sink | first data edge = 1
+N input_gaps record_period expected_N_plus_3 measured_last overlap status
+16 0 - 19 19 0 PASS
+256 0 16 259 259 15 PASS
+4096 0 16 4099 4099 255 PASS
+65536 0 16 65539 65539 4095 PASS
+
+PIPE=1 | separate RTL activity test | N=65536
+stage active_cycles first_cycle last_cycle
+Reader 65536 1 65536
+Difference 65536 2 65537
+Reducer 65536 3 65538
+Writer 4096 19 65539
+All four stages transfer together on 4095 cycles. PASS
+
+100 MHz (10 ns) physical clock target | UNVERIFIED | No routed timing report.
